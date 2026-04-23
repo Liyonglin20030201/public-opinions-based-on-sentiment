@@ -1,0 +1,28 @@
+[[source]]
+url = "https://pypi.org/simple"
+verify_ssl = true
+name = "pypi"
+
+[packages]
+requests = "*"
+selenium = "*"
+pymongo = "*"
+torch = "*"
+transformers = "*"
+scikit-learn = "*"
+pandas = "*"
+numpy = "*"
+jieba = "*"
+flask = "*"
+flask-cors = "*"
+pika = "*"
+python-dotenv = "*"
+beautifulsoup4 = "*"
+lxml = "*"
+urllib3 = "*"
+webdriver-manager = "*"
+
+[dev-packages]
+
+[requires]
+python_version = "3.9"
