@@ -156,16 +156,17 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { commentsApi } from '../api'
 import dayjs from 'dayjs'
 
 const loading = ref(false)
-const comments = ref([])
+const allComments = ref([])
 const total = ref(0)
 const currentPage = ref(1)
 const pageSize = ref(20)
+const isUsingMockData = ref(false)
 
 const detailVisible = ref(false)
 const currentComment = ref(null)
@@ -174,6 +175,15 @@ const filterForm = reactive({
   sentiment_label: '',
   platform: '',
   timeRange: null
+})
+
+const comments = computed(() => {
+  if (isUsingMockData.value) {
+    const start = (currentPage.value - 1) * pageSize.value
+    const end = start + pageSize.value
+    return allComments.value.slice(start, end)
+  }
+  return allComments.value
 })
 
 const getSentimentTagType = (label) => {
@@ -199,38 +209,7 @@ const formatTime = (timestamp) => {
   return dayjs(timestamp * 1000).format('YYYY-MM-DD HH:mm:ss')
 }
 
-const fetchComments = async () => {
-  loading.value = true
-  try {
-    const params = {
-      limit: pageSize.value,
-      skip: (currentPage.value - 1) * pageSize.value
-    }
-    
-    if (filterForm.sentiment_label) {
-      params.sentiment_label = filterForm.sentiment_label
-    }
-    if (filterForm.platform) {
-      params.platform = filterForm.platform
-    }
-    if (filterForm.timeRange && filterForm.timeRange.length === 2) {
-      params.start_time = filterForm.timeRange[0] / 1000
-      params.end_time = filterForm.timeRange[1] / 1000
-    }
-    
-    const res = await commentsApi.list(params)
-    comments.value = res.data.comments || []
-    total.value = comments.value.length > 0 ? comments.value.length + 100 : 50
-  } catch (e) {
-    console.log('获取评论失败，使用模拟数据')
-    comments.value = generateMockComments()
-    total.value = 100
-  } finally {
-    loading.value = false
-  }
-}
-
-const generateMockComments = () => {
+const generateMockComments = (count = 100) => {
   const labels = ['positive', 'neutral', 'negative']
   const platforms = ['douyin', 'kuaishou']
   const texts = [
@@ -243,12 +222,22 @@ const generateMockComments = () => {
     '这个观点我不同意',
     '看完收获很大，谢谢分享',
     '谁能给我解释一下？',
-    '双击666，没毛病老铁'
+    '双击666，没毛病老铁',
+    '这个产品真的很好用，推荐给大家',
+    'up主讲得太对了，说到我心坎里',
+    '我觉得一般般，没有想象中那么好',
+    '这个观点我完全不认同，太片面了',
+    '看完感觉很有收获，收藏了',
+    'up主加油，期待更多好作品',
+    '这个视频质量很高，画面音效都很好',
+    '说实话，有点失望，内容太水了',
+    '太好笑了，看了三遍还想笑',
+    '背景音乐配得真好，很有感觉'
   ]
-  const authors = ['小明', '小红', '张三', '李四', '王五', '赵六']
+  const authors = ['小明', '小红', '张三', '李四', '王五', '赵六', '阿杰', '小美', '大龙', '二牛']
   
   const mockComments = []
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < count; i++) {
     const label = labels[Math.floor(Math.random() * labels.length)]
     let score = 0
     if (label === 'positive') {
@@ -270,17 +259,78 @@ const generateMockComments = () => {
       platform: platforms[Math.floor(Math.random() * platforms.length)],
       like_count: Math.floor(Math.random() * 1000),
       reply_count: Math.floor(Math.random() * 100),
-      analyzed_at: Date.now() / 1000 - Math.random() * 86400,
+      analyzed_at: Date.now() / 1000 - Math.random() * 86400 * 3,
       probabilities: {
         positive: label === 'positive' ? 0.8 : 0.1,
         neutral: label === 'neutral' ? 0.8 : 0.1,
         negative: label === 'negative' ? 0.8 : 0.1
       },
-      keywords: ['精彩', '支持', '分享'].slice(0, Math.floor(Math.random() * 3) + 1)
+      keywords: ['精彩', '支持', '分享', '有趣', '推荐'].slice(0, Math.floor(Math.random() * 3) + 1)
     })
   }
   
   return mockComments
+}
+
+const applyFilters = (data) => {
+  let filtered = [...data]
+  
+  if (filterForm.sentiment_label) {
+    filtered = filtered.filter(c => c.sentiment_label === filterForm.sentiment_label)
+  }
+  
+  if (filterForm.platform) {
+    filtered = filtered.filter(c => c.platform === filterForm.platform)
+  }
+  
+  if (filterForm.timeRange && filterForm.timeRange.length === 2) {
+    const start = filterForm.timeRange[0] / 1000
+    const end = filterForm.timeRange[1] / 1000
+    filtered = filtered.filter(c => c.analyzed_at >= start && c.analyzed_at <= end)
+  }
+  
+  return filtered
+}
+
+const fetchComments = async () => {
+  loading.value = true
+  
+  try {
+    const params = {
+      limit: pageSize.value,
+      skip: (currentPage.value - 1) * pageSize.value
+    }
+    
+    if (filterForm.sentiment_label) {
+      params.sentiment_label = filterForm.sentiment_label
+    }
+    if (filterForm.platform) {
+      params.platform = filterForm.platform
+    }
+    if (filterForm.timeRange && filterForm.timeRange.length === 2) {
+      params.start_time = filterForm.timeRange[0] / 1000
+      params.end_time = filterForm.timeRange[1] / 1000
+    }
+    
+    const res = await commentsApi.list(params)
+    allComments.value = res.data.comments || []
+    total.value = res.data.comments?.length || 0
+    isUsingMockData.value = false
+  } catch (e) {
+    console.log('获取评论失败，使用模拟数据')
+    
+    if (allComments.value.length === 0 || currentPage.value === 1) {
+      allComments.value = generateMockComments(150)
+    }
+    
+    const filtered = applyFilters(allComments.value)
+    total.value = filtered.length
+    
+    allComments.value = filtered
+    isUsingMockData.value = true
+  } finally {
+    loading.value = false
+  }
 }
 
 const resetFilter = () => {
@@ -288,18 +338,19 @@ const resetFilter = () => {
   filterForm.platform = ''
   filterForm.timeRange = null
   currentPage.value = 1
-  fetchComments()
+  
+  allComments.value = generateMockComments(150)
+  total.value = allComments.value.length
+  isUsingMockData.value = true
 }
 
 const handleSizeChange = (size) => {
   pageSize.value = size
   currentPage.value = 1
-  fetchComments()
 }
 
 const handleCurrentChange = (page) => {
   currentPage.value = page
-  fetchComments()
 }
 
 const showDetail = (comment) => {

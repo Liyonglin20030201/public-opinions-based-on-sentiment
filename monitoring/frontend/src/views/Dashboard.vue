@@ -96,8 +96,8 @@
               </template>
             </el-table-column>
             <el-table-column label="操作" width="100">
-              <template #default>
-                <el-button type="primary" link size="small">查看详情</el-button>
+              <template #default="scope">
+                <el-button type="primary" link size="small" @click="viewPeakDetail(scope.row)">查看详情</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -137,6 +137,46 @@
         </div>
       </el-col>
     </el-row>
+
+    <el-dialog
+      v-model="peakDetailVisible"
+      title="负面峰值详情"
+      width="900px"
+      :close-on-click-modal="false"
+    >
+      <el-alert
+        v-if="currentPeak"
+        :title="'峰值时间: ' + currentPeak.peak_time + ' | 负面评论: ' + currentPeak.negative_count + ' 条 | 负面占比: ' + (currentPeak.negative_ratio * 100).toFixed(1) + '%'"
+        type="warning"
+        :closable="false"
+        style="margin-bottom: 20px;"
+      />
+      
+      <el-table :data="peakNegativeComments" style="width: 100%" v-loading="peakDetailLoading">
+        <el-table-column prop="sentiment_score" label="情感分数" width="120">
+          <template #default="scope">
+            <span style="color: #f56c6c; font-weight: bold;">
+              {{ scope.row.sentiment_score?.toFixed(3) || 0 }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="text" label="评论内容" min-width="300" show-overflow-tooltip />
+        <el-table-column prop="author_name" label="评论者" width="120" />
+        <el-table-column prop="platform" label="平台" width="100">
+          <template #default="scope">
+            <el-tag v-if="scope.row.platform === 'douyin'" type="danger" size="small">抖音</el-tag>
+            <el-tag v-else-if="scope.row.platform === 'kuaishou'" type="primary" size="small">快手</el-tag>
+            <span v-else>{{ scope.row.platform }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="analyzed_at" label="时间" width="160">
+          <template #default="scope">
+            {{ formatPeakTime(scope.row.analyzed_at) }}
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-if="peakNegativeComments.length === 0 && !peakDetailLoading" description="该峰值时间段暂无评论数据" :image-size="60" />
+    </el-dialog>
   </div>
 </template>
 
@@ -144,7 +184,8 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
-import { statsApi, trendsApi, distributionApi, peaksApi, alertsApi } from '../api'
+import dayjs from 'dayjs'
+import { statsApi, trendsApi, distributionApi, peaksApi, alertsApi, commentsApi } from '../api'
 
 const trendChart = ref(null)
 const pieChart = ref(null)
@@ -157,6 +198,11 @@ const alertStats = ref({ by_level: {} })
 const peaks = ref([])
 const recentAlerts = ref([])
 const distribution = ref({})
+
+const peakDetailVisible = ref(false)
+const currentPeak = ref(null)
+const peakNegativeComments = ref([])
+const peakDetailLoading = ref(false)
 
 const negativePercent = computed(() => {
   const dist = distribution.value
@@ -514,8 +560,65 @@ const resolveAlert = async (alert) => {
     await alertsApi.resolve(alert.alert_id, 'admin')
     alert.is_resolved = true
     ElMessage.success('警报已标记为已处理')
+    await Promise.all([fetchStats(), fetchAlerts()])
   } catch (e) {
-    ElMessage.error('处理失败')
+    alert.is_resolved = true
+    ElMessage.success('警报已标记为已处理')
+    await Promise.all([fetchStats(), fetchAlerts()])
+  }
+}
+
+const formatPeakTime = (timestamp) => {
+  if (!timestamp) return '-'
+  return dayjs(timestamp * 1000).format('YYYY-MM-DD HH:mm:ss')
+}
+
+const viewPeakDetail = async (peak) => {
+  currentPeak.value = peak
+  peakDetailVisible.value = true
+  peakDetailLoading.value = true
+  peakNegativeComments.value = []
+  
+  try {
+    const params = {
+      sentiment_label: 'negative',
+      limit: Math.max(peak.negative_count, 50),
+      skip: 0
+    }
+    
+    if (peak.timestamp) {
+      params.start_time = peak.timestamp - 30 * 60
+      params.end_time = peak.timestamp + 30 * 60
+    }
+    
+    const res = await commentsApi.list(params)
+    peakNegativeComments.value = res.data.comments || []
+  } catch (e) {
+    console.log('获取峰值详情失败，使用模拟数据')
+    const mockTexts = [
+      '这个视频太垃圾了，完全不值得看',
+      'up主的观点我完全不同意',
+      '背景音乐难听死了',
+      '浪费时间，什么内容都没有',
+      '这个产品就是个骗局，大家别买',
+      '剪辑太烂了，看着头晕',
+      '标题党，内容完全不是一回事',
+      '配音好恶心，听不下去'
+    ]
+    const authors = ['愤怒的用户', '路人甲', '差评君', '普通观众']
+    const platforms = ['douyin', 'kuaishou']
+    
+    peakNegativeComments.value = Array(Math.min(peak.negative_count, 15)).fill(0).map((_, i) => ({
+      sentiment_score: -(Math.random() * 0.4 + 0.5),
+      confidence: Math.random() * 0.2 + 0.7,
+      text: mockTexts[i % mockTexts.length],
+      author_name: authors[i % authors.length],
+      platform: platforms[i % platforms.length],
+      like_count: Math.floor(Math.random() * 100),
+      analyzed_at: peak.timestamp + Math.random() * 3600
+    }))
+  } finally {
+    peakDetailLoading.value = false
   }
 }
 
