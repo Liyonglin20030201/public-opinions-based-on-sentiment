@@ -47,6 +47,7 @@ class MongoDBStorage:
             collection.create_index("publish_time")
             collection.create_index("crawl_time")
             collection.create_index("keywords")
+            collection.create_index([("platform", pymongo.ASCENDING), ("video_id", pymongo.ASCENDING)])
         
         elif collection_name == self.settings.COLLECTION_ANALYZED_COMMENTS:
             collection.create_index("comment_id", unique=True)
@@ -54,11 +55,19 @@ class MongoDBStorage:
             collection.create_index("sentiment_score")
             collection.create_index("analyzed_at")
             collection.create_index([("sentiment_score", pymongo.DESCENDING)])
+            
+            collection.create_index([("sentiment_label", pymongo.ASCENDING), ("analyzed_at", pymongo.DESCENDING)])
+            collection.create_index([("platform", pymongo.ASCENDING), ("analyzed_at", pymongo.DESCENDING)])
+            collection.create_index([("video_id", pymongo.ASCENDING), ("analyzed_at", pymongo.DESCENDING)])
+            collection.create_index([("sentiment_label", pymongo.ASCENDING), ("platform", pymongo.ASCENDING), ("analyzed_at", pymongo.DESCENDING)])
         
         elif collection_name == self.settings.COLLECTION_ALERTS:
             collection.create_index("alert_id", unique=True)
             collection.create_index("alert_level")
             collection.create_index("created_at")
+            
+            collection.create_index([("is_resolved", pymongo.ASCENDING), ("created_at", pymongo.DESCENDING)])
+            collection.create_index([("alert_level", pymongo.ASCENDING), ("created_at", pymongo.DESCENDING)])
 
     def save_raw_comment(self, comment_data: Dict) -> bool:
         collection = self.get_collection(self.settings.COLLECTION_RAW_COMMENTS)
@@ -159,6 +168,8 @@ class MongoDBStorage:
     def get_analyzed_comments(
         self,
         sentiment_label: Optional[str] = None,
+        platform: Optional[str] = None,
+        video_id: Optional[str] = None,
         start_time: Optional[float] = None,
         end_time: Optional[float] = None,
         limit: int = 100,
@@ -167,6 +178,10 @@ class MongoDBStorage:
         query = {}
         if sentiment_label:
             query["sentiment_label"] = sentiment_label
+        if platform:
+            query["platform"] = platform
+        if video_id:
+            query["video_id"] = video_id
         if start_time is not None or end_time is not None:
             time_query = {}
             if start_time is not None:

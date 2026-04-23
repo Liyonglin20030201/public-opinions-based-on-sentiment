@@ -74,30 +74,15 @@ def get_comments():
     start_time = request.args.get('start_time', type=float)
     end_time = request.args.get('end_time', type=float)
     
-    if sentiment_label:
-        collection = storage_inst.get_collection(settings.COLLECTION_ANALYZED_COMMENTS)
-        query = {}
-        if sentiment_label:
-            query["sentiment_label"] = sentiment_label
-        if start_time is not None or end_time is not None:
-            time_query = {}
-            if start_time is not None:
-                time_query["$gte"] = start_time
-            if end_time is not None:
-                time_query["$lte"] = end_time
-            query["analyzed_at"] = time_query
-        
-        import pymongo
-        cursor = collection.find(query).sort("analyzed_at", pymongo.DESCENDING).skip(skip).limit(limit)
-        comments = list(cursor)
-    else:
-        comments = storage_inst.get_analyzed_comments(
-            sentiment_label=sentiment_label,
-            start_time=start_time,
-            end_time=end_time,
-            limit=limit,
-            skip=skip
-        )
+    comments = storage_inst.get_analyzed_comments(
+        sentiment_label=sentiment_label,
+        platform=platform,
+        video_id=video_id,
+        start_time=start_time,
+        end_time=end_time,
+        limit=limit,
+        skip=skip
+    )
     
     for comment in comments:
         if '_id' in comment:
@@ -191,8 +176,17 @@ def get_alerts():
     
     limit = request.args.get('limit', 100, type=int)
     alert_level = request.args.get('level')
+    is_resolved_str = request.args.get('is_resolved')
     
-    alerts = alert_mgr.get_recent_alerts(limit=limit, alert_level=alert_level)
+    is_resolved = None
+    if is_resolved_str is not None:
+        is_resolved = is_resolved_str.lower() in ('true', '1', 'yes')
+    
+    alerts = alert_mgr.get_recent_alerts(
+        limit=limit, 
+        alert_level=alert_level, 
+        is_resolved=is_resolved
+    )
     
     return jsonify({
         "count": len(alerts),
@@ -263,13 +257,6 @@ def analyze_comments_batch():
 
 def register_routes(app: Flask):
     app.register_blueprint(api_bp, url_prefix='/api')
-    
-    @app.after_request
-    def after_request(response):
-        response.headers.add('Access-Control-Allow-Origin', '*')
-        response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization')
-        response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
-        return response
     
     @app.errorhandler(404)
     def not_found(error):
